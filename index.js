@@ -68,7 +68,7 @@ async function getWeather(city) {
             return;
         }
         console.log(data)
-        updateWeatherEffect(data.weather[0].main)
+        //updateWeatherEffect(data.weather[0].main)
         playWeatherVideo(data.weather[0].main)
         getCityDescription(city)
         getCityPhoto(city)
@@ -121,7 +121,7 @@ async function getWeatherByCoords(lat, lon, displayName) {
         if (requestId !== latestRequestId) 
             return;
 
-        updateWeatherEffect(data.weather[0].main)
+        //updateWeatherEffect(data.weather[0].main)
         playWeatherVideo(data.weather[0].main)
         getCityDescription(displayName)
         getCityPhoto(displayName)
