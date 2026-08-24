@@ -7,6 +7,8 @@ const unsplashKey = "4TO6wZrhOklH3vnvojkPUvaQxvTkoTo9Rbq0CFxuDjU"
 const cityDescription = document.getElementById("city-description")
 const suggestionsList = document.getElementById("suggestions-list")
 const readMoreBtn = document.getElementById("read-more-btn")
+const pexelsKey = "c96SKfcIcoLSXvnpxkYxRlEyWInw6h42I7iLcpwUMTRBT1LOwrt01PJX"
+const weatherVideo = document.getElementById("weather-video")
 let debounceTimer;
 let latestRequestId = 0;
 
@@ -26,6 +28,15 @@ const weatherClassMap = {
     Snow: "weather-snow",
     Clear: "weather-clear",
     Clouds: "weather-clouds"
+}
+
+const weatherVideoMap = {
+    Rain: "rain falling",
+    Drizzle: "light rain",
+    Thunderstorm: "thunderstorm lightning",
+    Snow: "snow falling",
+    Clear: "sunny sky",
+    Clouds: "cloudy sky"
 }
 
 function triggerResultAnimation() {
@@ -58,6 +69,7 @@ async function getWeather(city) {
         }
         console.log(data)
         updateWeatherEffect(data.weather[0].main)
+        playWeatherVideo(data.weather[0].main)
         getCityDescription(city)
         getCityPhoto(city)
         result.innerHTML = `${data.name}: ${data.main.temp}°C, ${data.weather[0].description}`
@@ -67,6 +79,36 @@ async function getWeather(city) {
     }
 }
 
+async function playWeatherVideo(condition) {
+    const searchTerm = weatherVideoMap[condition]
+    if (!searchTerm) {
+        return;
+    }
+    const url = `https://api.pexels.com/videos/search?query=${searchTerm}&per_page=1`
+        try {
+        const response = await fetch(url, {
+            headers: {
+                Authorization: pexelsKey
+            }
+        });
+        const data = await response.json();
+        const files = data.videos[0].video_files
+        const chosenFile = files.find(function (file) {
+            return file.quality === "sd"
+        }) || files[0]
+
+        weatherVideo.src = chosenFile.link
+        weatherVideo.style.display = "block"
+        weatherVideo.play()
+
+        setTimeout(function() {
+            weatherVideo.style.display = "none"
+            }, 5000)
+        } catch (error) {
+            console.log(error)
+    }
+}
+    
 async function getWeatherByCoords(lat, lon, displayName) {
     const requestId = ++latestRequestId;
     const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric`
@@ -80,6 +122,7 @@ async function getWeatherByCoords(lat, lon, displayName) {
             return;
 
         updateWeatherEffect(data.weather[0].main)
+        playWeatherVideo(data.weather[0].main)
         getCityDescription(displayName)
         getCityPhoto(displayName)
         result.innerHTML = `${data.name}: ${data.main.temp}°C, ${data.weather[0].description}`
