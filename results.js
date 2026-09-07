@@ -3,7 +3,7 @@ const username = localStorage.getItem("username")
 if (username) {
 
 } else {
-    window.location.href = "landing.html"
+    window.location.href = "index.html"
 }
 const apiKey = "27997d1ec9b774e3c98c3dbe0133bdf4"
 const result = document.getElementById("result")

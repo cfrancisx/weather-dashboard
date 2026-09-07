@@ -13,7 +13,7 @@ const username = localStorage.getItem("username")
 if (username) {
     greeting.textContent = `Welcome, ${username}!`
 } else {
-   window.location.href = "landing.html"
+   window.location.href = "index.html"
 }
 
 weatherForm.addEventListener("submit", function(e) {
