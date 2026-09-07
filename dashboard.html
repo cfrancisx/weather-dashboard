@@ -3,18 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Weather Dashboard</title>
+    <title>Aurora — Dashboard</title>
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
-    <div id="weather-effects">
-        
-    </div>
+<body class="dashboard-page">
     <div id="container">
         <header id="app-header">
-            <span id="app-icon">✦</span>
-            <h1>Aurora</h1>
-            <p id="tagline">Check the sky, anywhere on Earth</p>
+            <a href="landing.html" id="home-icon" title="Home">🏠</a>
+            <span class="app-icon">✦</span>
+            <h1 id="greeting">Welcome</h1>
+            <p class="tagline">Check the sky, anywhere on Earth</p>
         </header>
 
         <form id="weather-form">
@@ -23,18 +21,11 @@
 
             <ul id="suggestions-list"></ul>
         </form>
-        
-
-        <div id="result"></div>
-
-        <div id="city-description"></div>
-        <button id="read-more-btn">Read more</button>
 
         <footer id="app-footer">
             <p>Powered by OpenWeatherMap</p>
         </footer>
     </div>
-    <video id="weather-video" muted playsinline></video>
-    <script src="index.js"></script>
+    <script src="dashboard.js"></script>
 </body>
 </html>
