@@ -3,9 +3,12 @@ const express = require("express")
 const app = express()
 const PORT = process.env.PORT || 3000
 
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
 // ---------- simple in-memory cache ----------
 const cache = new Map()
-const CACHE_TTL = 10 * 60 * 1000 // 10 minutes
 const CACHE_MAX = 500
 
 function getCached(key) {
@@ -18,12 +21,49 @@ function getCached(key) {
     return entry.data
 }
 
-function setCached(key, data) {
+function setCached(key, data, ttl) {
     if (cache.size >= CACHE_MAX) {
         cache.delete(cache.keys().next().value) // drop the oldest entry
     }
-    cache.set(key, { data, expires: Date.now() + CACHE_TTL })
+    cache.set(key, { data, expires: Date.now() + ttl })
 }
+
+// Sends a cached answer if there is one; otherwise runs `load`,
+// caches the result (only if it says it's cacheable) and sends it.
+async function respondCached(res, cacheKey, ttl, load) {
+    const cached = getCached(cacheKey)
+    if (cached) {
+        console.log(`cache HIT: ${cacheKey}`)
+        res.set("X-Cache", "HIT")
+        return res.json(cached)
+    }
+
+    try {
+        const { status, data, cacheable } = await load()
+        if (cacheable) {
+            setCached(cacheKey, data, ttl)
+        }
+        console.log(`cache MISS: ${cacheKey}`)
+        res.set("X-Cache", "MISS")
+        res.status(status).json(data)
+    } catch (error) {
+        console.log(error.message) // never log URLs: they can contain keys
+        res.status(502).json({ error: "Upstream service unavailable" })
+    }
+}
+
+// Returns trimmed text, or null if the value isn't a usable string
+function cleanText(value) {
+    if (typeof value !== "string") return null
+    const text = value.trim()
+    if (!text || text.length > 100) return null
+    return text
+}
+// --------------------------------------------
+
+app.get("/", (req, res) => {
+    res.redirect("/landing.html")
+})
 
 app.use(express.static("public"))
 
@@ -31,6 +71,7 @@ app.get("/api/health", (req, res) => {
     res.json({ status: "ok" })
 })
 
+// ---------- weather (OpenWeatherMap) ----------
 app.get("/api/weather", async (req, res) => {
     const { city, lat, lon } = req.query
     const key = process.env.OPENWEATHER_KEY
@@ -43,36 +84,138 @@ app.get("/api/weather", async (req, res) => {
             return res.status(400).json({ error: "lat and lon must be numbers" })
         }
         url = `${base}?lat=${Number(lat)}&lon=${Number(lon)}&appid=${key}&units=metric`
-        cacheKey = `coords:${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`
-    } else if (typeof city === "string" && city.trim() && city.length <= 100) {
-        url = `${base}?q=${encodeURIComponent(city.trim())}&appid=${key}&units=metric`
-        cacheKey = `city:${city.trim().toLowerCase()}`
+        cacheKey = `weather:coords:${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`
+    } else if (cleanText(city)) {
+        const name = cleanText(city)
+        url = `${base}?q=${encodeURIComponent(name)}&appid=${key}&units=metric`
+        cacheKey = `weather:city:${name.toLowerCase()}`
     } else {
         return res.status(400).json({ error: "city or lat/lon required" })
     }
 
-    const cached = getCached(cacheKey)
-    if (cached) {
-        console.log(`cache HIT: ${cacheKey}`)
-        res.set("X-Cache", "HIT")
-        return res.json(cached)
-    }
-
-    try {
+    respondCached(res, cacheKey, 10 * MINUTE, async () => {
         const response = await fetch(url)
         const data = await response.json()
+        return { status: response.status, data, cacheable: response.ok }
+    })
+})
 
-        if (response.ok) {
-            setCached(cacheKey, data) // only successful responses are cached
+// ---------- city suggestions (OpenWeatherMap geocoding) ----------
+app.get("/api/geocode", async (req, res) => {
+    const query = cleanText(req.query.q)
+    if (!query) {
+        return res.status(400).json({ error: "q required" })
+    }
+
+    const url = `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(query)}&limit=5&appid=${process.env.OPENWEATHER_KEY}`
+
+    respondCached(res, `geo:${query.toLowerCase()}`, HOUR, async () => {
+        const response = await fetch(url)
+        const data = await response.json()
+        return { status: response.status, data, cacheable: response.ok }
+    })
+})
+
+// ---------- city photo (Unsplash) ----------
+app.get("/api/photo", async (req, res) => {
+    const query = cleanText(req.query.q)
+    if (!query) {
+        return res.status(400).json({ error: "q required" })
+    }
+
+    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=1`
+
+    respondCached(res, `photo:${query.toLowerCase()}`, DAY, async () => {
+        const response = await fetch(url, {
+            headers: { Authorization: `Client-ID ${process.env.UNSPLASH_KEY}` }
+        })
+        const data = await response.json()
+
+        if (!response.ok) {
+            return { status: response.status, data, cacheable: false }
         }
 
-        console.log(`cache MISS: ${cacheKey}`)
-        res.set("X-Cache", "MISS")
-        res.status(response.status).json(data)
-    } catch (error) {
-        console.log(error.message)
-        res.status(502).json({ error: "Weather service unavailable" })
+        const photo = data.results && data.results[0]
+        const slim = photo
+            ? {
+                url: photo.urls.regular,
+                photographer: photo.user.name,
+                photographerUrl: photo.user.links.html
+            }
+            : { url: null }
+
+        return { status: 200, data: slim, cacheable: true }
+    })
+})
+
+// ---------- weather video (Pexels) ----------
+// The browser sends a weather condition, never a free-text search,
+// so nobody can use your Pexels key as their own search engine.
+const VIDEO_TERMS = {
+    Rain: "rain falling",
+    Drizzle: "light rain",
+    Thunderstorm: "thunderstorm lightning",
+    Snow: "snow falling",
+    Clear: "sunny sky",
+    Clouds: "cloudy sky"
+}
+
+app.get("/api/video", async (req, res) => {
+    const { condition } = req.query
+
+    // hasOwn matters: VIDEO_TERMS["constructor"] would otherwise be truthy
+    if (typeof condition !== "string" || !Object.hasOwn(VIDEO_TERMS, condition)) {
+        return res.json({ url: null })
     }
+
+    const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(VIDEO_TERMS[condition])}&per_page=1`
+
+    respondCached(res, `video:${condition}`, DAY, async () => {
+        const response = await fetch(url, {
+            headers: { Authorization: process.env.PEXELS_KEY }
+        })
+        const data = await response.json()
+
+        if (!response.ok) {
+            return { status: response.status, data, cacheable: false }
+        }
+
+        const video = data.videos && data.videos[0]
+        let link = null
+        if (video && video.video_files && video.video_files.length > 0) {
+            const files = video.video_files
+            const chosen = files.find((file) => file.quality === "sd") || files[0]
+            link = chosen.link
+        }
+
+        return { status: 200, data: { url: link }, cacheable: true }
+    })
+})
+
+// ---------- city description (Wikipedia) ----------
+app.get("/api/description", async (req, res) => {
+    const title = cleanText(req.query.title)
+    if (!title) {
+        return res.status(400).json({ error: "title required" })
+    }
+
+    const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
+
+    respondCached(res, `wiki:${title.toLowerCase()}`, DAY, async () => {
+        const response = await fetch(url, {
+            headers: {
+                "User-Agent": "AuroraWeatherApp/1.0 (https://github.com/cfrancisx/weather-dashboard)"
+            }
+        })
+
+        if (!response.ok) {
+            const status = response.status === 404 ? 404 : 502
+            return { status, data: { error: "No description found" }, cacheable: false }
+        }
+
+        const data = await response.json()
+        return { status: 200, data: { extract: data.extract || null }, cacheable: true }
+    })
 })
 
 app.listen(PORT, () => {

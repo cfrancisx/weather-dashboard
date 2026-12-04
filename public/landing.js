@@ -1,16 +1,14 @@
-const unsplashKey = "4TO6wZrhOklH3vnvojkPUvaQxvTkoTo9Rbq0CFxuDjU"
 const cities = ["Tokyo", "Paris", "New York", "Dubai", "Santorini"]
 let bgPhotos = []
 let currentIndex = 0
 
 async function loadBackgroundPhotos() {
     for (const city of cities) {
-        const url = `https://api.unsplash.com/search/photos?query=${city}&client_id=${unsplashKey}`
         try {
-            const response = await fetch(url);
+            const response = await fetch(`/api/photo?q=${encodeURIComponent(city)}`)
             const data = await response.json()
-            if (data.results.length > 0) {
-                bgPhotos.push(data.results[0].urls.regular)
+            if (data.url) {
+                bgPhotos.push(data.url)
             }
         } catch (error) {
             console.log(error)

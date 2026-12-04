@@ -1,20 +1,15 @@
 const username = localStorage.getItem("username")
-
-if (username) {
-
-} else {
-    window.location.href = "index.html"
+if (!username) {
+    window.location.href = "landing.html"
 }
-const apiKey = "27997d1ec9b774e3c98c3dbe0133bdf4"
+
 const result = document.getElementById("result")
 const weatherEffects = document.getElementById("weather-effects")
-const unsplashKey = "4TO6wZrhOklH3vnvojkPUvaQxvTkoTo9Rbq0CFxuDjU"
 const cityDescription = document.getElementById("city-description")
 const readMoreBtn = document.getElementById("read-more-btn")
-const pexelsKey = "c96SKfcIcoLSXvnpxkYxRlEyWInw6h42I7iLcpwUMTRBT1LOwrt01PJX"
 const weatherVideo = document.getElementById("weather-video")
 
-let latestRequestId = 0;
+let latestRequestId = 0
 
 readMoreBtn.addEventListener("click", function() {
     cityDescription.classList.toggle("expanded")
@@ -34,111 +29,92 @@ const weatherClassMap = {
     Clouds: "weather-clouds"
 }
 
-const weatherVideoMap = {
-    Rain: "rain falling",
-    Drizzle: "light rain",
-    Thunderstorm: "thunderstorm lightning",
-    Snow: "snow falling",
-    Clear: "sunny sky",
-    Clouds: "cloudy sky"
-}
-
 function triggerResultAnimation() {
-    result.classList.remove("animate-in");
-    void result.offsetWidth;
-    result.classList.add("animate-in");
+    result.classList.remove("animate-in")
+    void result.offsetWidth
+    result.classList.add("animate-in")
 }
 
-async function getWeather(city) {
-    const requestId = ++latestRequestId;
-    const url = `https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${apiKey}&units=metric`
-    result.innerHTML = "Loading ...."
-    triggerResultAnimation();
-    try {
-        const response = await fetch(url);
-        const data = await response.json();
+function getWeather(city) {
+    return loadWeather(`/api/weather?city=${encodeURIComponent(city)}`, city)
+}
 
-        if (requestId !== latestRequestId) return;
-        
-        if (data.cod === "404") {
-            result.innerHTML = `City Not Found`
-            triggerResultAnimation();
-            return;
+function getWeatherByCoords(lat, lon, displayName) {
+    return loadWeather(`/api/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`, displayName)
+}
+
+async function loadWeather(url, displayName) {
+    const requestId = ++latestRequestId
+    result.textContent = "Loading ...."
+    triggerResultAnimation()
+
+    try {
+        const response = await fetch(url)
+        const data = await response.json()
+
+        if (requestId !== latestRequestId) return
+
+        if (response.status === 404) {
+            result.textContent = "City Not Found"
+            triggerResultAnimation()
+            return
         }
-        console.log(data)
-        //updateWeatherEffect(data.weather[0].main)
-        playWeatherVideo(data.weather[0].main)
-        getCityDescription(city)
-        getCityPhoto(city)
+
+        if (!response.ok) {
+            result.textContent = "Weather is unavailable right now. Please try again."
+            triggerResultAnimation()
+            return
+        }
+
+        const label = displayName || data.name
+        const condition = data.weather[0].main
+
+        updateWeatherEffect(condition)
+        playWeatherVideo(condition)
+        getCityDescription(label)
+        getCityPhoto(label)
         initMap(data.coord.lat, data.coord.lon, data.name)
-        result.innerHTML = `${data.name}: ${data.main.temp}°C, ${data.weather[0].description}`
-        triggerResultAnimation();
+        result.textContent = `${data.name}: ${data.main.temp}°C, ${data.weather[0].description}`
+        triggerResultAnimation()
+    } catch (error) {
+        console.log(error)
+        result.textContent = "Something went wrong. Please try again."
+        triggerResultAnimation()
+    }
+}
+
+async function playWeatherVideo(condition) {
+    try {
+        const response = await fetch(`/api/video?condition=${encodeURIComponent(condition)}`)
+        const data = await response.json()
+        if (!data.url) return
+
+        weatherVideo.src = data.url
+        weatherVideo.style.display = "block"
+        weatherVideo.play().catch(function (error) {
+            console.log(error)
+        })
+
+        setTimeout(function() {
+            weatherVideo.style.display = "none"
+        }, 5000)
     } catch (error) {
         console.log(error)
     }
 }
 
-async function playWeatherVideo(condition) {
-    const searchTerm = weatherVideoMap[condition]
-    if (!searchTerm) {
-        return;
-    }
-    const url = `https://api.pexels.com/videos/search?query=${searchTerm}&per_page=1`
-        try {
-        const response = await fetch(url, {
-            headers: {
-                Authorization: pexelsKey
-            }
-        });
-        const data = await response.json();
-        const files = data.videos[0].video_files
-        const chosenFile = files.find(function (file) {
-            return file.quality === "sd"
-        }) || files[0]
-
-        weatherVideo.src = chosenFile.link
-        weatherVideo.style.display = "block"
-        weatherVideo.play()
-
-        setTimeout(function() {
-            weatherVideo.style.display = "none"
-            }, 5000)
-        } catch (error) {
-            console.log(error)
-    }
-}
-    
-async function getWeatherByCoords(lat, lon, displayName) {
-    const requestId = ++latestRequestId;
-    const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric`
-    result.innerHTML = `Loading ....`
-    triggerResultAnimation();
-    try {
-        const response = await fetch(url);
-        const data = await response.json();
-
-        if (requestId !== latestRequestId) 
-            return;
-
-        //updateWeatherEffect(data.weather[0].main)
-        playWeatherVideo(data.weather[0].main)
-        getCityDescription(displayName)
-        getCityPhoto(displayName)
-        initMap(data.coord.lat, data.coord.lon, data.name)
-        result.innerHTML = `${data.name}: ${data.main.temp}°C, ${data.weather[0].description}`
-        triggerResultAnimation();
-    } catch (error) {
-    console.log(error)
-    }
-}
-
 async function getCityDescription(city) {
-    const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${city}`
     try {
-        const response = await fetch(url);
-        const data = await response.json();
-        cityDescription.innerHTML = `${data.extract}`
-        cityDescription.innerHTML = `${data.extract}`
+        const response = await fetch(`/api/description?title=${encodeURIComponent(city)}`)
+        const data = await response.json()
+
+        if (!data.extract) {
+            cityDescription.textContent = ""
+            readMoreBtn.style.display = "none"
+            return
+        }
+
+        cityDescription.textContent = data.extract
         cityDescription.classList.remove("expanded")
         readMoreBtn.textContent = "Read more"
         readMoreBtn.style.display = "inline-block"
@@ -148,48 +124,50 @@ async function getCityDescription(city) {
 }
 
 async function getCityPhoto(city) {
-    const url =`https://api.unsplash.com/search/photos?query=${city}&client_id=${unsplashKey}`
     try {
-        const response = await fetch(url);
-        const data = await response.json();
+        const response = await fetch(`/api/photo?q=${encodeURIComponent(city)}`)
+        const data = await response.json()
+        if (!data.url) return
 
-        if (data.results.length === 0) {
-            return;
-        }
-            const photoUrl = data.results[0].urls.regular;
-            document.body.style.backgroundImage = `url("${photoUrl}")`;
-        } catch (error) {
-            console.log(error)
-        }
+        document.body.style.backgroundImage = `url("${data.url}")`
+    } catch (error) {
+        console.log(error)
+    }
 }
 
 function updateWeatherEffect(condition) {
-    weatherEffects.className = "";
-    void weatherEffects.offsetWidth;
+    weatherEffects.className = ""
+    void weatherEffects.offsetWidth
     const effectClass = weatherClassMap[condition]
     if (effectClass) {
         weatherEffects.classList.add(effectClass)
     }
 }
 
-const params = new URLSearchParams(window.location.search)
-const city = params.get("city")
-const lat = params.get("lat")
-const lon = params.get("lon")
-const name = params.get("name")
-
-if (lat && lon) {
-    getWeatherByCoords(lat, lon, name)
-} else if (city) {
-    getWeather(city)
-}
-
 function initMap(lat, lon, cityName) {
-    const map = L.map('map').setView([lat, lon], 11)
+    const map = L.map("map").setView([lat, lon], 11)
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap contributors'
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "© OpenStreetMap contributors"
     }).addTo(map)
 
-    L.marker([lat, lon]).addTo(map).bindPopup(cityName)
+    const popup = document.createElement("div")
+    popup.textContent = cityName
+    L.marker([lat, lon]).addTo(map).bindPopup(popup)
+}
+
+const params = new URLSearchParams(window.location.search)
+const cityParam = params.get("city")
+const latParam = params.get("lat")
+const lonParam = params.get("lon")
+const nameParam = params.get("name")
+
+if (username) {
+    if (latParam && lonParam) {
+        getWeatherByCoords(latParam, lonParam, nameParam)
+    } else if (cityParam) {
+        getWeather(cityParam)
+    } else {
+        result.textContent = "Search for a city to see the weather."
+    }
 }
