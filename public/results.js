@@ -1,8 +1,3 @@
-const username = localStorage.getItem("username")
-if (!username) {
-    window.location.href = "landing.html"
-}
-
 const result = document.getElementById("result")
 const weatherEffects = document.getElementById("weather-effects")
 const cityDescription = document.getElementById("city-description")
@@ -51,6 +46,11 @@ async function loadWeather(url, displayName) {
     try {
         const response = await fetch(url)
         const data = await response.json()
+
+        if (response.status === 401) {
+            window.location.href = "auth.html"
+            return
+}
 
         if (requestId !== latestRequestId) return
 
@@ -162,12 +162,10 @@ const latParam = params.get("lat")
 const lonParam = params.get("lon")
 const nameParam = params.get("name")
 
-if (username) {
-    if (latParam && lonParam) {
-        getWeatherByCoords(latParam, lonParam, nameParam)
-    } else if (cityParam) {
-        getWeather(cityParam)
-    } else {
-        result.textContent = "Search for a city to see the weather."
-    }
+if (latParam && lonParam) {
+    getWeatherByCoords(latParam, lonParam, nameParam)
+} else if (cityParam) {
+    getWeather(cityParam)
+} else {
+    result.textContent = "Search for a city to see the weather."
 }

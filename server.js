@@ -2,6 +2,11 @@ require("dotenv").config()
 const express = require("express")
 const app = express()
 const PORT = process.env.PORT || 3000
+const mongoose = require("mongoose")
+const session = require("express-session")
+const MongoStore = require("connect-mongo").default
+const authRoutes = require("./routes/auth")
+const { rateLimit } = require("express-rate-limit")
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -65,6 +70,51 @@ app.get("/", (req, res) => {
     res.redirect("/landing.html")
 })
 
+app.set("trust proxy", 1) // Render sits behind a proxy; needed for secure cookies
+app.use(express.json({ limit: "10kb" }))
+app.use(session({
+    name: "aurora.sid",
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    store: MongoStore.create({ mongoUrl: process.env.MONGODB_URI }),
+    cookie: {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 7 * 24 * 60 * 60 * 1000
+    }
+}))
+app.use("/api/auth", authRoutes)
+
+function requireAuth(req, res, next) {
+    if (!req.session.userId) {
+        return res.status(401).json({ error: "Not signed in" })
+    }
+    next()
+}
+
+// Signed-out visitors never get the dashboard or results pages
+app.get(["/dashboard.html", "/results.html"], (req, res, next) => {
+    if (!req.session.userId) {
+        return res.redirect("/auth.html")
+    }
+    next()
+})
+
+// Photos stay public (the landing page needs them), so limit them
+const photoLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Please slow down." }
+})
+
+app.get("/", (req, res) => {
+    res.redirect("/landing.html")
+})
+
 app.use(express.static("public"))
 
 app.get("/api/health", (req, res) => {
@@ -72,7 +122,7 @@ app.get("/api/health", (req, res) => {
 })
 
 // ---------- weather (OpenWeatherMap) ----------
-app.get("/api/weather", async (req, res) => {
+app.get("/api/weather", requireAuth, async (req, res) => {
     const { city, lat, lon } = req.query
     const key = process.env.OPENWEATHER_KEY
     const base = "https://api.openweathermap.org/data/2.5/weather"
@@ -101,7 +151,7 @@ app.get("/api/weather", async (req, res) => {
 })
 
 // ---------- city suggestions (OpenWeatherMap geocoding) ----------
-app.get("/api/geocode", async (req, res) => {
+app.get("/api/geocode", requireAuth, async (req, res) => {
     const query = cleanText(req.query.q)
     if (!query) {
         return res.status(400).json({ error: "q required" })
@@ -160,7 +210,7 @@ const VIDEO_TERMS = {
     Clouds: "cloudy sky"
 }
 
-app.get("/api/video", async (req, res) => {
+app.get("/api/video", requireAuth, async (req, res) => {
     const { condition } = req.query
 
     // hasOwn matters: VIDEO_TERMS["constructor"] would otherwise be truthy
@@ -193,7 +243,7 @@ app.get("/api/video", async (req, res) => {
 })
 
 // ---------- city description (Wikipedia) ----------
-app.get("/api/description", async (req, res) => {
+app.get("/api/description", requireAuth, async (req, res) => {
     const title = cleanText(req.query.title)
     if (!title) {
         return res.status(400).json({ error: "title required" })
@@ -218,6 +268,14 @@ app.get("/api/description", async (req, res) => {
     })
 })
 
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`)
-})
+mongoose.connect(process.env.MONGODB_URI)
+    .then(() => {
+        console.log("Connected to MongoDB")
+        app.listen(PORT, () => {
+            console.log(`Server is running on port ${PORT}`)
+        })
+    })
+    .catch((error) => {
+        console.log("MongoDB connection failed:", error.message)
+        process.exit(1)
+    })

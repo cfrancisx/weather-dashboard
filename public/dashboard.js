@@ -7,12 +7,26 @@ let dashboardPhotos = []
 let dashboardIndex = 0
 let debounceTimer
 
-const username = localStorage.getItem("username")
-if (username) {
-    greeting.textContent = `Welcome, ${username}!`
-} else {
-    window.location.href = "landing.html"
+async function loadUser() {
+    try {
+        const response = await fetch("/api/auth/me")
+        if (!response.ok) {
+            window.location.href = "auth.html"
+            return
+        }
+        const user = await response.json()
+        greeting.textContent = `Welcome, ${user.displayName}!`
+    } catch (error) {
+        console.log(error)
+    }
 }
+
+loadUser()
+
+document.getElementById("logout-btn").addEventListener("click", async function () {
+    await fetch("/api/auth/logout", { method: "POST" })
+    window.location.href = "landing.html"
+})
 
 weatherForm.addEventListener("submit", function(e) {
     e.preventDefault()

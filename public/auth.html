@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aurora — Sign in</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-page">
+    <div id="auth-container">
+        <span class="app-icon">✦</span>
+        <h1 id="auth-title">Welcome back</h1>
+        <p class="tagline" id="auth-subtitle">Log in to see your weather</p>
+
+        <form id="auth-form">
+            <input type="text" id="name-input" placeholder="Your name" maxlength="40" autocomplete="name" hidden>
+            <input type="email" id="email-input" placeholder="Email" maxlength="254" autocomplete="email" required>
+            <input type="password" id="password-input" placeholder="Password" minlength="8" maxlength="72" autocomplete="current-password" required>
+            <p id="auth-error" role="alert"></p>
+            <button type="submit" id="auth-submit">Log in</button>
+        </form>
+
+        <p class="auth-switch">
+            <span id="switch-text">New here?</span>
+            <button type="button" id="switch-btn">Create an account</button>
+        </p>
+    </div>
+    <script src="auth.js"></script>
+</body>
+</html>
