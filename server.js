@@ -7,6 +7,7 @@ const session = require("express-session")
 const MongoStore = require("connect-mongo").default
 const authRoutes = require("./routes/auth")
 const { rateLimit } = require("express-rate-limit")
+const helmet = require("helmet")
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -71,6 +72,39 @@ app.get("/", (req, res) => {
 })
 
 app.set("trust proxy", 1) // Render sits behind a proxy; needed for secure cookies
+const isProduction = process.env.NODE_ENV === "production"
+
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            scriptSrc: ["'self'", "https://unpkg.com"],
+            imgSrc: [
+                "'self'",
+                "data:",
+                "https://images.unsplash.com",
+                "https://unpkg.com",
+                "https://*.tile.openstreetmap.org"
+            ],
+            mediaSrc: ["'self'", "https://videos.pexels.com", "https://player.vimeo.com"],
+            connectSrc: ["'self'"],
+            // On plain http://localhost this directive would break every request
+            upgradeInsecureRequests: isProduction ? [] : null
+        }
+    },
+    // OpenStreetMap's tile servers require a Referer header, and helmet's
+    // default "no-referrer" would get your map tiles blocked
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    crossOriginEmbedderPolicy: false
+}))
+
+const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Please slow down." }
+})
+app.use("/api", apiLimiter)
 app.use(express.json({ limit: "10kb" }))
 app.use(session({
     name: "aurora.sid",
@@ -130,9 +164,12 @@ app.get("/api/weather", requireAuth, async (req, res) => {
     let cacheKey
 
     if (lat && lon) {
-        if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
-            return res.status(400).json({ error: "lat and lon must be numbers" })
-        }
+       const latNum = Number(lat)
+       const lonNum = Number(lon)
+        if (!Number.isFinite(latNum) || !Number.isFinite(lonNum) ||
+        latNum < -90 || latNum > 90 || lonNum < -180 || lonNum > 180) {
+        return res.status(400).json({ error: "lat and lon out of range" })
+}
         url = `${base}?lat=${Number(lat)}&lon=${Number(lon)}&appid=${key}&units=metric`
         cacheKey = `weather:coords:${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`
     } else if (cleanText(city)) {
@@ -266,6 +303,21 @@ app.get("/api/description", requireAuth, async (req, res) => {
         const data = await response.json()
         return { status: 200, data: { extract: data.extract || null }, cacheable: true }
     })
+})
+
+app.use("/api", (req, res) => {
+    res.status(404).json({ error: "Not found" })
+})
+
+app.use((error, req, res, next) => {
+    if (error.type === "entity.parse.failed") {
+        return res.status(400).json({ error: "Invalid JSON" })
+    }
+    if (error.type === "entity.too.large") {
+        return res.status(413).json({ error: "Request too large" })
+    }
+    console.log(error.message)
+    res.status(500).json({ error: "Something went wrong" })
 })
 
 mongoose.connect(process.env.MONGODB_URI)
